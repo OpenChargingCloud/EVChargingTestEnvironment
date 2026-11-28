@@ -453,6 +453,42 @@ namespace cloud.charging.open.TestEnvironment.Tests
 
         #endregion
 
+        #region TheStationsName_InAnyCase_IsTheStation()
+
+        /// <summary>
+        /// OpenSSH lowercases the host of a jump: "ssh -J ... root@CP001" asks the CSMS
+        /// for "cp001". A station is found by its name in any case, and named as it
+        /// signed in - here "cs001", asked for as "CS001" - in what the CSMS says, for
+        /// a tunnel opened and for one refused.
+        /// </summary>
+        [Test]
+        public async Task TheStationsName_InAnyCase_IsTheStation()
+        {
+
+            await ACSMS();
+            await AStation();
+
+            var askedFor = StationLogin.ToString().ToUpperInvariant();
+
+            await using (var client = await ThroughTheCSMS(Admin, adminKey, askedFor))
+            {
+                Assert.That($"ssh-ed25519 {SshFingerprint.Sha256(client.ServerHostKey)}", Is.EqualTo(TheStation.SSHHostKey), $"Not the station's host key.{Story()}");
+            }
+
+            Assert.CatchAsync(async () => await (await ThroughTheCSMS(CPO, cpoKey, askedFor)).DisposeAsync());
+
+            await Until(() => CSMS.Log.Recent(100).Any(entry => entry.Message.Contains($"reached '{StationLogin}' over SSH")),
+                        $"The CSMS naming the station it reached '{StationLogin}', as it signed in");
+
+            await Until(() => CSMS.Log.Recent(100).Any(entry => entry.Message.Contains($"for a tunnel to '{StationLogin}', and was refused")),
+                        $"The CSMS naming the station it refused a tunnel to '{StationLogin}', as it signed in");
+
+            Assert.That(CSMS.Log.Recent(100).Any(entry => entry.Message.Contains($"'{askedFor}'")), Is.False, $"The CSMS named the station as it was asked for.{Story()}");
+
+        }
+
+        #endregion
+
         #region AStationWithoutSSH_SaysSo()
 
         /// <summary>
