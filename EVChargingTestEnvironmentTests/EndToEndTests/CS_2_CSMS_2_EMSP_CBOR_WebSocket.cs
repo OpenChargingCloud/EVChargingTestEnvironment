@@ -39,8 +39,14 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
     /// 2.3.0 in CBOR ("ocpi2.3.0cbor").
     /// </summary>
     [TestFixture]
-    public class CS_2_CSMS_2_EMSP_CBOR_WebSocket : ACS_2_CSMS_2_EMSP_CBOR
+    public class CS_2_CSMS_2_EMSP_CBOR_WebSocket : ACS_2_CSMS_2_EMSP_OverTheLine
     {
+
+        /// <summary>
+        /// Both lines speak CBOR.
+        /// </summary>
+        protected override String  Encoding
+            => "cbor";
 
         #region ListenToTheCSMS()
 
