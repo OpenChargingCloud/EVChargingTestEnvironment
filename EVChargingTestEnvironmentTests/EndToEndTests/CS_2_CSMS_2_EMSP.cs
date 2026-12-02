@@ -71,6 +71,12 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
     /// library's OnLocalTokenAuthorization, as the EMSP's own charging tickets
     /// say it.
     /// </para>
+    /// <para>
+    /// Here the station speaks JSON, and the CSMS asks the EMSP over HTTP.
+    /// CS_2_CSMS_2_EMSP_CBOR is the same over CBOR: the station's OCPP over a
+    /// WebSocket, and the operator's question as an OCPI message over the
+    /// WebSocket the EMSP connected over.
+    /// </para>
     /// </remarks>
     [TestFixture]
     public class CS_2_CSMS_2_EMSP
@@ -78,12 +84,12 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
 
         #region Data
 
-        private const String  AskedCard        = "04A1A1A1A1A1A1";
-        private const String  BlockedCard      = "04B2B2B2B2B2B2";
-        private const String  NeverCard        = "04C3C3C3C3C3C3";
-        private const String  OfflineCard      = "04D4D4D4D4D4D4";
+        protected const String  AskedCard      = "04A1A1A1A1A1A1";
+        protected const String  BlockedCard    = "04B2B2B2B2B2B2";
+        protected const String  NeverCard      = "04C3C3C3C3C3C3";
+        protected const String  OfflineCard    = "04D4D4D4D4D4D4";
 
-        private const String  ThePassword      = "a-password-long-enough-for-ocpp";
+        protected const String  ThePassword    = "a-password-long-enough-for-ocpp";
 
         private static readonly User_Id   StationLogin  = User_Id.Parse("cs001");
         private static readonly TimeSpan  Patience      = TimeSpan.FromSeconds(30);
@@ -91,6 +97,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
         private Management?  csms;
         private EMSP.EMSP?   emsp;
         private Station?     station;
+        private String?      stationConnection;
 
         private readonly List<String>               directories   = [];
         private readonly ConcurrentBag<DNSClient>   resolvers     = [];
@@ -114,6 +121,30 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
 
         #endregion
 
+        #region How the lines are spoken
+
+        /// <summary>
+        /// What the station's OCPP is written in: "json" or "cbor".
+        /// </summary>
+        protected virtual String  StationEncoding
+            => "json";
+
+        /// <summary>
+        /// How the CSMS asks the EMSP, as its log says it: "HTTP", or the
+        /// subprotocol of the line of OCPI the EMSP connected over.
+        /// </summary>
+        protected virtual String  AskedOver
+            => "HTTP";
+
+        /// <summary>
+        /// What comes after the EMSP is peered, before the station connects:
+        /// nothing - the CSMS asks the EMSP over HTTP.
+        /// </summary>
+        protected virtual Task    AfterThePeering()
+            => Task.CompletedTask;
+
+        #endregion
+
         #region SetUp / TearDown
 
         [SetUp]
@@ -131,6 +162,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
             };
 
             await AnEMSPIsPeered();
+            await AfterThePeering();
 
             station = await AStationAtTheCSMS();
 
@@ -155,9 +187,10 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
             foreach (var directory in directories)
                 TestParties.Remove(directory);
 
-            station  = null;
-            csms     = null;
-            emsp     = null;
+            station            = null;
+            stationConnection  = null;
+            csms               = null;
+            emsp               = null;
 
             directories.Clear();
             resolvers.  Clear();
@@ -172,7 +205,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
 
         #region (private) The CSMS
 
-        private Management CSMS
+        protected Management CSMS
             => csms ?? throw new InvalidOperationException("No CSMS is running.");
 
         private DNSClient Resolver()
@@ -208,7 +241,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
                     new JProperty("port",                  TestPorts.Free().ToUInt16()),
                     new JProperty("clientAuthentication",  new JArray("httpAuthWithoutTLS")),
                     new JProperty("reachableAs",           new JArray("127.0.0.1")),
-                    new JProperty("subprotocols",          new JArray("ocpp2.1", "ocpp2.0.1"))
+                    new JProperty("subprotocols",          new JArray("ocpp2.1", "ocpp2.0.1", "ocpp2.1cbor"))
                 )),
                 new JProperty("ocpi",             new JObject(
                     new JProperty("countryCode",     "DE"),
@@ -234,7 +267,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
 
         #region (private) The EMSP
 
-        private EMSP.EMSP TheEMSP
+        protected EMSP.EMSP TheEMSP
             => emsp ?? throw new InvalidOperationException("No EMSP is running.");
 
         /// <summary>
@@ -298,7 +331,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
         /// The EMSP issues a card that it wants to be asked about - and the
         /// operator knows of it, because the EMSP sent it there over OCPI.
         /// </summary>
-        private async Task TheEMSPIssues(String UID, String Whitelist)
+        protected async Task TheEMSPIssues(String UID, String Whitelist)
         {
 
             var issued = await TheEMSP.AddTokenAsync(new JObject(
@@ -318,9 +351,17 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
         }
 
         /// <summary>
+        /// Whether the CSMS says it asked the EMSP about the card the way this
+        /// test has it asked: over HTTP, or over the line of OCPI.
+        /// </summary>
+        protected Boolean AskedOverTheWay(String UID)
+
+            => CSMS.Log.Recent(200).Any(entry => entry.Message.Contains($"{UID[^4..]} was asked of DE*GDF in real time (OCPI 2.2.1 over {AskedOver})"));
+
+        /// <summary>
         /// How often the EMSP was asked about the card.
         /// </summary>
-        private Int32 AskedAtTheEMSP(String UID)
+        protected Int32 AskedAtTheEMSP(String UID)
             => atTheEMSP.Count(asked => asked.UID == UID);
 
         #endregion
@@ -373,7 +414,8 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
                                                                         credentials,
                                                                         null,
                                                                         out connection,
-                                                                        out addError),
+                                                                        out addError,
+                                                                        Encoding: StationEncoding),
                                 Is.True, addError);
 
                 }
@@ -382,7 +424,8 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
 
             });
 
-            station = started;
+            station            = started;
+            stationConnection  = connection;
 
             await Until(() => started.ConnectionStates.TryGetValue(connection!, out var state) && state.Status == ConnectionStatus.Connected,
                         "The station connecting to the CSMS");
@@ -397,14 +440,20 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
 
         }
 
-        private Station TheStation
+        protected Station TheStation
             => station ?? throw new InvalidOperationException("No station is running.");
+
+        /// <summary>
+        /// The station's connection to the CSMS.
+        /// </summary>
+        protected String TheStationsConnection
+            => stationConnection ?? throw new InvalidOperationException("The station is not connected.");
 
         #endregion
 
         #region (private) Until(Condition, What) / Story()
 
-        private async Task Until(Func<Boolean> Condition, String What)
+        protected async Task Until(Func<Boolean> Condition, String What)
         {
 
             var until = DateTimeOffset.UtcNow + Patience;
@@ -421,7 +470,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
 
         }
 
-        private String Story()
+        protected String Story()
 
             => String.Join(
                    Environment.NewLine,
@@ -462,6 +511,8 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
                 Assert.That(asked[0].From?.ToString(),  Is.EqualTo(CSMS.PartyId.ToString()),     "The EMSP was not asked by the operator.");
                 Assert.That(asked[0].To?.  ToString(),  Is.EqualTo(TheEMSP.PartyId.ToString()),  "The EMSP was not asked as itself.");
 
+                Assert.That(AskedOverTheWay(AskedCard), Is.True, $"The CSMS did not say it asked the EMSP over {AskedOver}.{Story()}");
+
             });
 
         }
@@ -490,6 +541,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
                 Assert.That(refusal,                    Is.EqualTo(LocalAppRefusal.NotAuthorized));
                 Assert.That(error,                      Does.Contain("Blocked"),                  $"The station was not told that the card is blocked.{Story()}");
                 Assert.That(AskedAtTheEMSP(BlockedCard), Is.EqualTo(1),                           $"The EMSP was not asked about the card once.{Story()}");
+                Assert.That(AskedOverTheWay(BlockedCard), Is.True,                                $"The CSMS did not say it asked the EMSP over {AskedOver}.{Story()}");
                 Assert.That(TheStation.KioskJSON().ToString(), Does.Not.Contain("\"occupied\""), "An outlet is taken after the card was turned away.");
             });
 
