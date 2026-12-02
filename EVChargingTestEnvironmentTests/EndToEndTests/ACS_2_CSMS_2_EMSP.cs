@@ -40,7 +40,7 @@ using cloud.charging.open.ChargingStation;
 using WWCPNode    = cloud.charging.open.protocols.WWCP.Node.WWCPNode;
 using Management  = cloud.charging.open.CSMS.CSMS;
 using Station     = cloud.charging.open.ChargingStation.ChargingStation;
-using EMSPv2_2_1  = cloud.charging.open.EMSP.OCPI.OCPIv2_2_1;
+using EMSPv2_3_0  = cloud.charging.open.EMSP.OCPI.OCPIv2_3_0;
 
 #endregion
 
@@ -50,9 +50,8 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
     /// <summary>
     /// A card at a real charging station, decided on by the EMSP whose card it
     /// is, at the moment it is shown: the station sends an OCPP Authorize to its
-    /// CSMS, the CSMS turns it into an OCPI real-time authorization - a POST to
-    /// {uid}/authorize of the EMSP's tokens module -, and the EMSP's answer is
-    /// the station's.
+    /// CSMS, the CSMS turns it into an OCPI real-time authorization, and the
+    /// EMSP's answer is the station's.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -65,24 +64,32 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
     /// </para>
     /// <para>
     /// Everything is real: the station, the CSMS and the EMSP are the three
-    /// programs, peered over OCPI 2.2.1 as RoamingPeeringTests peers them, and
-    /// the station signs in to the CSMS with a password. What the EMSP decides
-    /// at the moment of use is said by a filter on its authorizations, the
-    /// library's OnLocalTokenAuthorization, as the EMSP's own charging tickets
-    /// say it.
+    /// programs, peered over OCPI 2.3.0 as RoamingPeeringTests peers them.
+    /// What the EMSP decides at the moment of use is said by a filter on its
+    /// authorizations, the library's OnLocalTokenAuthorization, as the EMSP's
+    /// own charging tickets say it.
     /// </para>
     /// <para>
-    /// Here the station speaks JSON, and the CSMS asks the EMSP over HTTP.
-    /// CS_2_CSMS_2_EMSP_CBOR is the same over CBOR: the station's OCPP over a
-    /// WebSocket, and the operator's question as an OCPI message over the
-    /// WebSocket the EMSP connected over.
+    /// The cases are the same however the lines are spoken, and each variant
+    /// says how:
+    /// CS_2_CSMS_2_EMSP_JSON - the station's OCPP in JSON over a WebSocket,
+    /// the CSMS asks the EMSP over HTTP;
+    /// CS_2_CSMS_2_EMSP_CBOR_WebSocket - OCPP in CBOR over a WebSocket, and
+    /// the CSMS asks as an OCPI message in CBOR over the WebSocket the EMSP
+    /// connected over;
+    /// CS_2_CSMS_2_EMSP_CBOR_SSH - both in CBOR over SSH, with the keys the
+    /// test hands out.
     /// </para>
     /// </remarks>
-    [TestFixture]
-    public class CS_2_CSMS_2_EMSP
+    public abstract class ACS_2_CSMS_2_EMSP
     {
 
         #region Data
+
+        /// <summary>
+        /// The version of OCPI the CSMS and the EMSP speak.
+        /// </summary>
+        protected const String  OCPIVersion    = "2.3.0";
 
         protected const String  AskedCard      = "04A1A1A1A1A1A1";
         protected const String  BlockedCard    = "04B2B2B2B2B2B2";
@@ -91,8 +98,8 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
 
         protected const String  ThePassword    = "a-password-long-enough-for-ocpp";
 
-        private static readonly User_Id   StationLogin  = User_Id.Parse("cs001");
-        private static readonly TimeSpan  Patience      = TimeSpan.FromSeconds(30);
+        protected static readonly User_Id   StationLogin  = User_Id.Parse("cs001");
+        private   static readonly TimeSpan  Patience      = TimeSpan.FromSeconds(30);
 
         private Management?  csms;
         private EMSP.EMSP?   emsp;
@@ -111,7 +118,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
         /// The real-time authorizations that reached the EMSP: the card, who
         /// asked and of whom.
         /// </summary>
-        private readonly ConcurrentQueue<(String UID, Party_Idv3? From, Party_Idv3? To)>  atTheEMSP  = new ();
+        private readonly ConcurrentQueue<(String UID, String? From, String? To)>  atTheEMSP  = new ();
 
         /// <summary>
         /// What the EMSP says of a card at the moment it is used, beside what
@@ -126,21 +133,59 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
         /// <summary>
         /// What the station's OCPP is written in: "json" or "cbor".
         /// </summary>
-        protected virtual String  StationEncoding
-            => "json";
+        protected abstract String  StationEncoding { get; }
 
         /// <summary>
         /// How the CSMS asks the EMSP, as its log says it: "HTTP", or the
         /// subprotocol of the line of OCPI the EMSP connected over.
         /// </summary>
-        protected virtual String  AskedOver
-            => "HTTP";
+        protected abstract String  AskedOver       { get; }
+
+        /// <summary>
+        /// Whether the CSMS has an SSH server, which takes OCPP and OCPI over
+        /// SSH beside its station port.
+        /// </summary>
+        protected virtual  Boolean CSMSServesSSH
+            => false;
+
+        /// <summary>
+        /// What is put into the directory of the CSMS, of the EMSP or of the
+        /// station before it is built: nothing - each makes its keys itself.
+        /// </summary>
+        /// <param name="Directory">The directory the node's configuration file is in.</param>
+        protected virtual Task BeforeTheCSMSIsBuilt   (String Directory) => Task.CompletedTask;
+
+        /// <inheritdoc cref="BeforeTheCSMSIsBuilt(String)"/>
+        protected virtual Task BeforeTheEMSPIsBuilt   (String Directory) => Task.CompletedTask;
+
+        /// <inheritdoc cref="BeforeTheCSMSIsBuilt(String)"/>
+        protected virtual Task BeforeTheStationIsBuilt(String Directory) => Task.CompletedTask;
+
+        /// <summary>
+        /// Where the station connects to, and what it signs in with: here, a
+        /// WebSocket of the station port, and a password - its login at the
+        /// CSMS, and the credentials of the station.
+        /// </summary>
+        /// <param name="NewStation">The station, built and not started.</param>
+        /// <param name="Login">The login the station signs in under.</param>
+        /// <returns>The URL, the credentials of the station - if any -, and the host key it pins - if any.</returns>
+        protected virtual (URL URL, String? Credentials, String? SshHostKey) TheStationsWayIn(Station  NewStation,
+                                                                                            User_Id  Login)
+        {
+
+            Assert.That(CSMS.WebSocketLogins.TrySetPasswordAuthentication(Login, ThePassword, null, I18NString.Create("tests"), out var error), Is.True, error);
+
+            Assert.That(NewStation.Connections.TryAddPasswordAuthentication(Login, ThePassword, I18NString.Create("The CSMS"), out var credentials, out error), Is.True, error);
+
+            return (URL.Parse($"ws://127.0.0.1:{CSMS.OCPPServerSettings.TCPPort!.Value}"), credentials, null);
+
+        }
 
         /// <summary>
         /// What comes after the EMSP is peered, before the station connects:
         /// nothing - the CSMS asks the EMSP over HTTP.
         /// </summary>
-        protected virtual Task    AfterThePeering()
+        protected virtual Task AfterThePeering()
             => Task.CompletedTask;
 
         #endregion
@@ -153,6 +198,10 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
 
             var directory = TestParties.TemporaryDirectory("csms-realtime");
             directories.Add(directory);
+
+            System.IO.Directory.CreateDirectory(directory);
+
+            await BeforeTheCSMSIsBuilt(directory);
 
             csms = await TestPorts.StartedOnFreshPorts(() => NewCSMS(directory));
 
@@ -223,34 +272,47 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
         }
 
         /// <summary>
-        /// A CSMS that is a charge point operator on OCPI 2.2.1, with its
-        /// station port on security profile 1.
+        /// A CSMS that is a charge point operator on OCPI 2.3.0, with its
+        /// station port on security profile 1 - and, where the variant wants
+        /// it, an SSH server that takes OCPP and OCPI.
         /// </summary>
         private Management NewCSMS(String Directory)
         {
 
-            System.IO.Directory.CreateDirectory(Directory);
-
             var configFile = Path.Combine(Directory, "configuration.json");
 
-            File.WriteAllText(configFile, new JObject(
-                new JProperty("nts",              TestParties.NoTimeServers),
-                new JProperty("webSocketServer",  new JObject(
-                    new JProperty("enabled",               true),
-                    new JProperty("address",               "127.0.0.1"),
-                    new JProperty("port",                  TestPorts.Free().ToUInt16()),
-                    new JProperty("clientAuthentication",  new JArray("httpAuthWithoutTLS")),
-                    new JProperty("reachableAs",           new JArray("127.0.0.1")),
-                    new JProperty("subprotocols",          new JArray("ocpp2.1", "ocpp2.0.1", "ocpp2.1cbor"))
-                )),
-                new JProperty("ocpi",             new JObject(
-                    new JProperty("countryCode",     "DE"),
-                    new JProperty("partyId",         "GEF"),
-                    new JProperty("name",            "GraphDefined CPO"),
-                    new JProperty("versions",        new JArray("2.2.1")),
-                    new JProperty("remoteNetworks",  new JArray("127.0.0.0/8 => ALLOW", "::1 => ALLOW"))
-                ))
-            ).ToString());
+            File.WriteAllText(configFile, JSONObject.Create(
+
+                      new JProperty("nts",              TestParties.NoTimeServers),
+
+                      new JProperty("webSocketServer",  new JObject(
+                          new JProperty("enabled",               true),
+                          new JProperty("address",               "127.0.0.1"),
+                          new JProperty("port",                  TestPorts.Free().ToUInt16()),
+                          new JProperty("clientAuthentication",  new JArray("httpAuthWithoutTLS")),
+                          new JProperty("reachableAs",           new JArray("127.0.0.1")),
+                          new JProperty("subprotocols",          new JArray("ocpp2.1", "ocpp2.0.1", "ocpp2.1cbor")),
+                          new JProperty("ssh",                   new JObject(
+                              new JProperty("enabled",           CSMSServesSSH)
+                          ))
+                      )),
+
+                  CSMSServesSSH
+                      ? new JProperty("ssh",              new JObject(
+                            new JProperty("enabled",               true),
+                            new JProperty("port",                  TestPorts.Free().ToUInt16())
+                        ))
+                      : null,
+
+                      new JProperty("ocpi",             new JObject(
+                          new JProperty("countryCode",     "DE"),
+                          new JProperty("partyId",         "GEF"),
+                          new JProperty("name",            "GraphDefined CPO"),
+                          new JProperty("versions",        new JArray(OCPIVersion)),
+                          new JProperty("remoteNetworks",  new JArray("127.0.0.0/8 => ALLOW", "::1 => ALLOW"))
+                      ))
+
+                  ).ToString());
 
             return new Management(
                        DNSClient:       Resolver(),
@@ -281,14 +343,20 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
             var directory = TestParties.TemporaryDirectory("emsp-realtime");
             directories.Add(directory);
 
-            emsp = TestParties.NewEMSP(directory);
+            System.IO.Directory.CreateDirectory(directory);
+
+            await BeforeTheEMSPIsBuilt(directory);
+
+            emsp = TestParties.NewEMSP(directory, Versions: [ OCPIVersion ]);
 
             await emsp.Start();
 
-            var emspAPI = emsp.OCPIVersions.OfType<EMSPv2_2_1>().Single().EMSPAPI;
+            var emspAPI = emsp.OCPIVersions.OfType<EMSPv2_3_0>().Single().EMSPAPI;
 
-            emspAPI.OnPostTokenRequest        += (timestamp, sender, eventTrackingId, remotePartyId, from, to, tokenId, tokenType, locationReference, cancellationToken) => {
-                atTheEMSP.Enqueue((tokenId.ToString(), from, to));
+            emspAPI.OnPostTokenRequest        += (timestamp, sender, eventTrackingId, fromCountryCode, fromPartyId, toCountryCode, toPartyId, tokenId, tokenType, locationReference, cancellationToken) => {
+                atTheEMSP.Enqueue((tokenId.ToString(),
+                                   fromCountryCode.HasValue && fromPartyId.HasValue ? Party_Idv3.From(fromCountryCode.Value, fromPartyId.Value).ToString() : null,
+                                   toCountryCode.  HasValue && toPartyId.  HasValue ? Party_Idv3.From(toCountryCode.  Value, toPartyId.  Value).ToString() : null));
                 return Task.CompletedTask;
             };
 
@@ -296,7 +364,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
                                                      => Task.FromResult<AllowedType?>(theEMSPSays.TryGetValue(tokenStatus.Token.Id.ToString(), out var allowed) ? allowed : null);
 
             var atTheEMSPSide  = await emsp.AddRemotePartyAsync(new JObject(
-                                            new JProperty("version",      "2.2.1"),
+                                            new JProperty("version",      OCPIVersion),
                                             new JProperty("countryCode",  CSMS.PartyId.CountryCode.ToString()),
                                             new JProperty("partyId",      CSMS.PartyId.PartyId.    ToString()),
                                             new JProperty("role",         "CPO"),
@@ -306,7 +374,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
             Assert.That(atTheEMSPSide.Success, Is.True, $"The EMSP would not take the operator as a partner: {atTheEMSPSide.Message}");
 
             var atTheCSMSSide  = await CSMS.AddRemotePartyAsync(new JObject(
-                                            new JProperty("version",      "2.2.1"),
+                                            new JProperty("version",      OCPIVersion),
                                             new JProperty("countryCode",  emsp.PartyId.CountryCode.ToString()),
                                             new JProperty("partyId",      emsp.PartyId.PartyId.    ToString()),
                                             new JProperty("role",         "EMSP"),
@@ -321,7 +389,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
                                    SelectMany(version => version.RemoteParties).
                                    First     (party   => party.PartyId == emsp.PartyId.PartyId);
 
-            var registered  = await CSMS.RegisterRemotePartyAsync("2.2.1", partner.Id.ToString());
+            var registered  = await CSMS.RegisterRemotePartyAsync(OCPIVersion, partner.Id.ToString());
 
             Assert.That(registered.Success, Is.True, $"The operator could not register with the EMSP: {registered.Message}{Story()}");
 
@@ -335,7 +403,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
         {
 
             var issued = await TheEMSP.AddTokenAsync(new JObject(
-                                           new JProperty("version",    "2.2.1"),
+                                           new JProperty("version",    OCPIVersion),
                                            new JProperty("uid",        UID),
                                            new JProperty("type",       "RFID"),
                                            new JProperty("whitelist",  Whitelist)
@@ -352,11 +420,11 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
 
         /// <summary>
         /// Whether the CSMS says it asked the EMSP about the card the way this
-        /// test has it asked: over HTTP, or over the line of OCPI.
+        /// variant has it asked: over HTTP, or over the line of OCPI.
         /// </summary>
         protected Boolean AskedOverTheWay(String UID)
 
-            => CSMS.Log.Recent(200).Any(entry => entry.Message.Contains($"{UID[^4..]} was asked of DE*GDF in real time (OCPI 2.2.1 over {AskedOver})"));
+            => CSMS.Log.Recent(200).Any(entry => entry.Message.Contains($"{UID[^4..]} was asked of DE*GDF in real time (OCPI {OCPIVersion} over {AskedOver})"));
 
         /// <summary>
         /// How often the EMSP was asked about the card.
@@ -369,8 +437,8 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
         #region (private) The station
 
         /// <summary>
-        /// A station that signs in to the CSMS with a password, started,
-        /// connected and accepted.
+        /// A station that signs in to the CSMS the way the variant says,
+        /// started, connected and accepted.
         /// </summary>
         private async Task<Station> AStationAtTheCSMS()
         {
@@ -378,13 +446,13 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
             var directory = TestParties.TemporaryDirectory("cs-realtime");
             directories.Add(directory);
 
-            Assert.That(CSMS.WebSocketLogins.TrySetPasswordAuthentication(StationLogin, ThePassword, null, I18NString.Create("tests"), out var error), Is.True, error);
+            System.IO.Directory.CreateDirectory(directory);
+
+            await BeforeTheStationIsBuilt(directory);
 
             String? connection = null;
 
             var started = await TestPorts.StartedOnFreshPorts(() => {
-
-                System.IO.Directory.CreateDirectory(directory);
 
                 var configFile = Path.Combine(directory, "configuration.json");
 
@@ -405,17 +473,18 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
                 if (connection is null)
                 {
 
-                    Assert.That(newStation.Connections.TryAddPasswordAuthentication(StationLogin, ThePassword, I18NString.Create("The CSMS"), out var credentials, out var addError), Is.True, addError);
+                    var (url, credentials, sshHostKey) = TheStationsWayIn(newStation, StationLogin);
 
                     Assert.That(newStation.Connections.TryAddConnection(I18NString.Create("The CSMS"),
-                                                                        URL.Parse($"ws://127.0.0.1:{CSMS.OCPPServerSettings.TCPPort!.Value}"),
+                                                                        url,
                                                                         "csms",
                                                                         true,
                                                                         credentials,
                                                                         null,
                                                                         out connection,
-                                                                        out addError,
-                                                                        Encoding: StationEncoding),
+                                                                        out var addError,
+                                                                        SshHostKey:  sshHostKey,
+                                                                        Encoding:    StationEncoding),
                                 Is.True, addError);
 
                 }
@@ -451,7 +520,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
 
         #endregion
 
-        #region (private) Until(Condition, What) / Story()
+        #region (protected) Until(Condition, What) / Story()
 
         protected async Task Until(Func<Boolean> Condition, String What)
         {
@@ -508,8 +577,8 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
                 Assert.That(atTheCSMS.Count(action => action == "Authorize"),  Is.EqualTo(1), $"The CSMS was not asked about the card once.{Story()}");
                 Assert.That(asked,                                              Has.Length.EqualTo(1), $"The EMSP was not asked about the card once.{Story()}");
 
-                Assert.That(asked[0].From?.ToString(),  Is.EqualTo(CSMS.PartyId.ToString()),     "The EMSP was not asked by the operator.");
-                Assert.That(asked[0].To?.  ToString(),  Is.EqualTo(TheEMSP.PartyId.ToString()),  "The EMSP was not asked as itself.");
+                Assert.That(asked[0].From,  Is.EqualTo(CSMS.PartyId.ToString()),     "The EMSP was not asked by the operator.");
+                Assert.That(asked[0].To,    Is.EqualTo(TheEMSP.PartyId.ToString()),  "The EMSP was not asked as itself.");
 
                 Assert.That(AskedOverTheWay(AskedCard), Is.True, $"The CSMS did not say it asked the EMSP over {AskedOver}.{Story()}");
 
@@ -537,12 +606,12 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
             var (started, refusal, error) = await TheStation.StartLocally(null, BlockedCard);
 
             Assert.Multiple(() => {
-                Assert.That(started,                    Is.Null,                                  $"A card its EMSP blocks started a session.{Story()}");
-                Assert.That(refusal,                    Is.EqualTo(LocalAppRefusal.NotAuthorized));
-                Assert.That(error,                      Does.Contain("Blocked"),                  $"The station was not told that the card is blocked.{Story()}");
-                Assert.That(AskedAtTheEMSP(BlockedCard), Is.EqualTo(1),                           $"The EMSP was not asked about the card once.{Story()}");
-                Assert.That(AskedOverTheWay(BlockedCard), Is.True,                                $"The CSMS did not say it asked the EMSP over {AskedOver}.{Story()}");
-                Assert.That(TheStation.KioskJSON().ToString(), Does.Not.Contain("\"occupied\""), "An outlet is taken after the card was turned away.");
+                Assert.That(started,                      Is.Null,                                  $"A card its EMSP blocks started a session.{Story()}");
+                Assert.That(refusal,                      Is.EqualTo(LocalAppRefusal.NotAuthorized));
+                Assert.That(error,                        Does.Contain("Blocked"),                  $"The station was not told that the card is blocked.{Story()}");
+                Assert.That(AskedAtTheEMSP(BlockedCard),  Is.EqualTo(1),                            $"The EMSP was not asked about the card once.{Story()}");
+                Assert.That(AskedOverTheWay(BlockedCard), Is.True,                                  $"The CSMS did not say it asked the EMSP over {AskedOver}.{Story()}");
+                Assert.That(TheStation.KioskJSON().ToString(), Does.Not.Contain("\"occupied\""),   "An outlet is taken after the card was turned away.");
             });
 
         }

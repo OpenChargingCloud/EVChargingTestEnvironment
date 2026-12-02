@@ -26,7 +26,6 @@ using org.GraphDefined.Vanaheimr.Illias;
 using org.GraphDefined.Vanaheimr.Hermod.HTTP;
 
 using cloud.charging.open.protocols.OCPI.Transport;
-using cloud.charging.open.protocols.WWCP.WebSockets;
 using cloud.charging.open.protocols.WWCP.Node.Logins;
 using cloud.charging.open.protocols.WWCP.Node.Connections;
 
@@ -36,37 +35,35 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
 {
 
     /// <summary>
-    /// CS_2_CSMS_2_EMSP over CBOR: the station speaks OCPP 2.1 in CBOR over its
-    /// WebSocket to the CSMS ("ocpp2.1cbor"), and the EMSP is connected to the
-    /// CSMS over a WebSocket of OCPI 2.2.1 in CBOR ("ocpi2.2.1cbor") - the
-    /// operator's real-time authorization goes to the EMSP as the OCPI message
-    /// AuthorizeToken over that line, and not as a POST over HTTP.
+    /// ACS_2_CSMS_2_EMSP over CBOR: the station speaks OCPP 2.1 in CBOR to the
+    /// CSMS ("ocpp2.1cbor"), and the EMSP is connected to the CSMS over a line
+    /// of OCPI 2.3.0 in CBOR ("ocpi2.3.0cbor") - the operator's real-time
+    /// authorization goes to the EMSP as the OCPI message AuthorizeToken over
+    /// that line, and not as a POST over HTTP. Each variant says what the lines
+    /// are: WebSockets, or SSH.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// The cards, and what becomes of them, are those of CS_2_CSMS_2_EMSP: every
-    /// test of it runs here again, over CBOR. What the lines carried is checked
-    /// on top: CBOR, and no JSON, over both.
+    /// The cards, and what becomes of them, are those of ACS_2_CSMS_2_EMSP:
+    /// every case of it runs over CBOR. What the lines carried is checked on
+    /// top: CBOR, and no JSON, over both.
     /// </para>
     /// <para>
-    /// The EMSP connects to the station port of the CSMS, which hosts OCPI beside
-    /// OCPP, under a login that names its party, "DE-GDF": that is how the CSMS
-    /// knows the line is the one of the EMSP whose card it is.
+    /// The EMSP connects to the CSMS, which serves OCPI beside OCPP, under a
+    /// login that names its party, "DE-GDF": that is how the CSMS knows the
+    /// line is the one of the EMSP whose card it is.
     /// </para>
     /// </remarks>
-    [TestFixture]
-    public class CS_2_CSMS_2_EMSP_CBOR : CS_2_CSMS_2_EMSP
+    public abstract class ACS_2_CSMS_2_EMSP_CBOR : ACS_2_CSMS_2_EMSP
     {
 
         #region Data
 
-        private const String  OCPIVersion  = "2.2.1";
-
-        private String?       emspConnection;
+        private String?  emspConnection;
 
         /// <summary>
-        /// The frames that reached the station port of the CSMS, by the
-        /// subprotocol of their connection: CBOR, and JSON.
+        /// The frames that reached the CSMS, by the subprotocol of their
+        /// connection: CBOR, and JSON.
         /// </summary>
         private readonly ConcurrentQueue<String>  cborAtTheCSMS  = new ();
         private readonly ConcurrentQueue<String>  jsonAtTheCSMS  = new ();
@@ -82,43 +79,50 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
             => "cbor";
 
         /// <summary>
-        /// The CSMS asks the EMSP over the line of OCPI 2.2.1 in CBOR.
+        /// The CSMS asks the EMSP over the line of OCPI 2.3.0 in CBOR.
         /// </summary>
         protected override String  AskedOver
             => OCPIWireNames.CBOROf(OCPIVersion);
 
         /// <summary>
-        /// The EMSP connects to the station port of the CSMS, over OCPI 2.2.1
-        /// in CBOR, under the login "DE-GDF" and a password - and the CSMS
-        /// writes it down as an EMSP that connects to it.
+        /// Listen to what reaches the servers of the CSMS the station and the
+        /// EMSP connect to, and tell <see cref="Heard(Boolean, String?)"/> of
+        /// each frame.
+        /// </summary>
+        protected abstract void ListenToTheCSMS();
+
+        /// <summary>
+        /// A frame that reached the CSMS: CBOR or JSON, over a connection of
+        /// the given subprotocol.
+        /// </summary>
+        protected void Heard(Boolean  IsCBOR,
+                             String?  Subprotocol)
+        {
+            (IsCBOR ? cborAtTheCSMS : jsonAtTheCSMS).Enqueue(Subprotocol ?? "");
+        }
+
+        /// <summary>
+        /// Where the EMSP connects to, and what it signs in with: its login at
+        /// the CSMS, the URL - which the CSMS writes down as well -, the
+        /// credentials of the EMSP - if any -, and the host key it pins - if any.
+        /// </summary>
+        /// <param name="Login">The login the EMSP signs in under: its party, "DE-GDF".</param>
+        protected abstract (URL URL, String? Credentials, String? SshHostKey) TheEMSPsWayIn(User_Id Login);
+
+        /// <summary>
+        /// The EMSP connects to the CSMS over OCPI 2.3.0 in CBOR, under the
+        /// login "DE-GDF" - and the CSMS writes it down as an EMSP that
+        /// connects to it.
         /// </summary>
         protected override async Task AfterThePeering()
         {
 
-            var login  = User_Id.Parse($"{TheEMSP.PartyId.CountryCode}-{TheEMSP.PartyId.PartyId}");
-            var door   = URL.Parse($"ws://127.0.0.1:{CSMS.OCPPServerSettings.TCPPort!.Value}/{login}");
+            ListenToTheCSMS();
 
-            // The station port: the WebSocket server of OCPP, and beside it on
-            // the same port, one of OCPI per version.
-            foreach (var server in new[] { (WWCPWebSocketServer) CSMS.StationServer! }.Concat(CSMS.OCPIServer!.Servers))
-            {
+            var login                           = User_Id.Parse($"{TheEMSP.PartyId.CountryCode}-{TheEMSP.PartyId.PartyId}");
+            var (door, credentials, sshHostKey) = TheEMSPsWayIn(login);
 
-                server.OnCBORMessageReceived += (timestamp, server, connection, messageTimestamp, eventTrackingId, sourceNodeId, message, cancellationToken) => {
-                    cborAtTheCSMS.Enqueue(connection.Subprotocol ?? "");
-                    return Task.CompletedTask;
-                };
-
-                server.OnJSONMessageReceived += (timestamp, server, connection, messageTimestamp, eventTrackingId, sourceNodeId, message, cancellationToken) => {
-                    jsonAtTheCSMS.Enqueue(connection.Subprotocol ?? "");
-                    return Task.CompletedTask;
-                };
-
-            }
-
-            // The CSMS: the EMSP's login, and the EMSP written down as one that
-            // connects to it.
-            Assert.That(CSMS.WebSocketLogins.TrySetPasswordAuthentication(login, ThePassword, null, I18NString.Create("tests"), out var error), Is.True, error);
-
+            // The CSMS: the EMSP, written down as one that connects to it.
             Assert.That(CSMS.Connections.TryAddConnection(I18NString.Create("The EMSP, connecting"),
                                                           door,
                                                           "EMSP",
@@ -126,14 +130,12 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
                                                           null,
                                                           null,
                                                           out var inbound,
-                                                          out error,
+                                                          out var error,
                                                           Inbound:      true,
                                                           OCPIVersion:  OCPIVersion),
                         Is.True, error);
 
             // The EMSP: the connection to the CSMS, a CPO, in CBOR.
-            Assert.That(TheEMSP.Connections.TryAddPasswordAuthentication(login, ThePassword, I18NString.Create("The CSMS"), out var credentials, out error), Is.True, error);
-
             Assert.That(TheEMSP.Connections.TryAddConnection(I18NString.Create("The CSMS, over CBOR"),
                                                              door,
                                                              "CPO",
@@ -142,6 +144,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
                                                              null,
                                                              out emspConnection,
                                                              out error,
+                                                             SshHostKey:   sshHostKey,
                                                              Encoding:     "cbor",
                                                              OCPIVersion:  OCPIVersion),
                         Is.True, error);
@@ -195,14 +198,14 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
                             Is.EqualTo(ocpp), "The station did not agree on OCPP 2.1 in CBOR.");
 
                 Assert.That(TheEMSP.SubprotocolInUseOf(TheEMSP.Connections.Connections.First(connection => connection.Id == emspConnection)),
-                            Is.EqualTo(ocpi), "The EMSP did not agree on OCPI 2.2.1 in CBOR.");
+                            Is.EqualTo(ocpi), $"The EMSP did not agree on OCPI {OCPIVersion} in CBOR.");
 
                 Assert.That(cborAtTheCSMS.Count(subprotocol => subprotocol == ocpp), Is.GreaterThan(0), $"No CBOR of OCPP reached the CSMS.{Story()}");
                 Assert.That(cborAtTheCSMS.Count(subprotocol => subprotocol == ocpi), Is.GreaterThan(0), $"No CBOR of OCPI reached the CSMS - the EMSP's answer.{Story()}");
-                Assert.That(jsonAtTheCSMS,                                           Is.Empty,          "JSON reached the station port of the CSMS.");
+                Assert.That(jsonAtTheCSMS,                                           Is.Empty,          "JSON reached the CSMS.");
 
-                Assert.That(AskedOverTheWay(AskedCard), Is.True, $"The CSMS did not say it asked the EMSP over {ocpi}.{Story()}");
-                Assert.That(AskedAtTheEMSP(AskedCard),  Is.EqualTo(1), $"The EMSP was not asked about the card once.{Story()}");
+                Assert.That(AskedOverTheWay(AskedCard), Is.True,        $"The CSMS did not say it asked the EMSP over {ocpi}.{Story()}");
+                Assert.That(AskedAtTheEMSP(AskedCard),  Is.EqualTo(1),  $"The EMSP was not asked about the card once.{Story()}");
 
             });
 
