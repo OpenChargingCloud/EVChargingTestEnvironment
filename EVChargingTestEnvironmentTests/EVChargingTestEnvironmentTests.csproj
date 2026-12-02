@@ -32,12 +32,15 @@
     here for GetLog: a real station and a real controller putting their logs
     on it, by HTTP PUT and over SFTP. The download server is here for
     UpdateFirmware: a real station and a real controller fetching an image
-    from it, by HTTP GET and over SFTP. The node's test
+    from it, by HTTP GET and over SFTP. The DNS server is here for Secure
+    DNS: a CSMS pointing a real station at a real name server, over TCP and
+    over SSH, and having the station resolve through it. The node's test
     kit hands out the ports, so that these tests and the components' own
     never reach for the same one; it is on NUnit 5, and so is this project.
   -->
   <ItemGroup>
     <ProjectReference Include="..\libs\CSMS\CSMS\CSMS.csproj" />
+    <ProjectReference Include="..\libs\DNSServer\DNSServer\DNSServer.csproj" />
     <ProjectReference Include="..\libs\DownloadServer\DownloadServer\DownloadServer.csproj" />
     <ProjectReference Include="..\libs\EMSP\EMSP\EMSP.csproj" />
     <ProjectReference Include="..\libs\EV\EV\EV.csproj" />
