@@ -26,19 +26,19 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
 {
 
     /// <summary>
-    /// ACS_2_CSMS_2_EMSP over SSH, in CBOR: the station speaks OCPP 2.1 in CBOR
-    /// ("ocpp2.1cbor") to the SSH server of the CSMS, and the EMSP OCPI 2.3.0
-    /// in CBOR ("ocpi2.3.0cbor").
+    /// CS --OCPP: WS/JSON-> CSMS --OCPI: WS/JSON-> EMSP: the station speaks
+    /// OCPP 2.1 in JSON ("ocpp2.1") over a WebSocket of the station port of the
+    /// CSMS, and the EMSP OCPI 2.3.0 in JSON ("ocpi2.3.0") over another.
     /// </summary>
     [TestFixture]
-    public class CS_2_CSMS_2_EMSP_CBOR_SSH : ACS_2_CSMS_2_EMSP_SSH
+    public class CS_2_CSMS_2_EMSP_WebSocket_JSON : ACS_2_CSMS_2_EMSP_WebSocket
     {
 
         /// <summary>
-        /// Both lines speak CBOR.
+        /// Both lines speak JSON.
         /// </summary>
         protected override String  Encoding
-            => "cbor";
+            => "json";
 
     }
 

@@ -50,7 +50,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
     /// halves of theirs, and both pin the host key of the CSMS before they
     /// ever saw it.
     /// </remarks>
-    public abstract class ACS_2_CSMS_2_EMSP_SSH : ACS_2_CSMS_2_EMSP_OverTheLine
+    public abstract class ACS_2_CSMS_2_EMSP_SSH : ACS_2_CSMS_2_EMSP
     {
 
         #region Data

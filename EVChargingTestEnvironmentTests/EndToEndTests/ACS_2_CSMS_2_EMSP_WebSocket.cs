@@ -26,27 +26,41 @@ using org.GraphDefined.Vanaheimr.Hermod.HTTP;
 using cloud.charging.open.protocols.WWCP.WebSockets;
 using cloud.charging.open.protocols.WWCP.Node.Logins;
 
+using Station  = cloud.charging.open.ChargingStation.ChargingStation;
+
 #endregion
 
 namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
 {
 
     /// <summary>
-    /// ACS_2_CSMS_2_EMSP over CBOR and WebSockets: the station signs in to the
-    /// station port of the CSMS with a password and speaks OCPP 2.1 in CBOR
-    /// ("ocpp2.1cbor"); the EMSP connects to the same port, which hosts OCPI
-    /// beside OCPP, under the login "DE-GDF" and a password, and speaks OCPI
-    /// 2.3.0 in CBOR ("ocpi2.3.0cbor").
+    /// ACS_2_CSMS_2_EMSP over WebSockets: the station signs in to the station
+    /// port of the CSMS with a password and speaks OCPP 2.1; the EMSP connects
+    /// to the same port, which hosts OCPI beside OCPP, under the login "DE-GDF"
+    /// and a password, and speaks OCPI 2.3.0. Each variant says the encoding of
+    /// both lines: JSON, or CBOR.
     /// </summary>
-    [TestFixture]
-    public class CS_2_CSMS_2_EMSP_CBOR_WebSocket : ACS_2_CSMS_2_EMSP_OverTheLine
+    public abstract class ACS_2_CSMS_2_EMSP_WebSocket : ACS_2_CSMS_2_EMSP
     {
 
+        #region TheStationsWayIn(NewStation, Login)
+
         /// <summary>
-        /// Both lines speak CBOR.
+        /// A WebSocket of the station port, and a password.
         /// </summary>
-        protected override String  Encoding
-            => "cbor";
+        protected override (URL URL, String? Credentials, String? SshHostKey) TheStationsWayIn(Station  NewStation,
+                                                                                             User_Id  Login)
+        {
+
+            Assert.That(CSMS.WebSocketLogins.TrySetPasswordAuthentication(Login, ThePassword, null, I18NString.Create("tests"), out var error), Is.True, error);
+
+            Assert.That(NewStation.Connections.TryAddPasswordAuthentication(Login, ThePassword, I18NString.Create("The CSMS"), out var credentials, out error), Is.True, error);
+
+            return (URL.Parse($"ws://127.0.0.1:{CSMS.OCPPServerSettings.TCPPort!.Value}"), credentials, null);
+
+        }
+
+        #endregion
 
         #region ListenToTheCSMS()
 
