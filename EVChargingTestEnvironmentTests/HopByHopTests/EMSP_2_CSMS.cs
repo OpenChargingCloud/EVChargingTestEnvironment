@@ -277,7 +277,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.Connections.HopByHop
             var door         = $"ssh://{login}@127.0.0.1:{csms.SSHPort}";
             var error        = "";
 
-            Assert.That(csms.OCPIOverSSHServed, Is.True, "OCPP-over-SSH is switched on in the file, and OCPI over SSH is not served beside it.");
+            Assert.That(csms.OCPIServer?.OverSSHServed, Is.True, "OCPP-over-SSH is switched on in the file, and OCPI over SSH is not served beside it.");
 
             // The CSMS: the EMSP, written down as one that connects to it over
             // SSH, under the login it signs in with.
@@ -378,9 +378,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.Connections.HopByHop
 
                 Assert.That(IsConnectedAt(csms, Login),          Is.True,                                 $"The CSMS did not let '{Login}' in.{Story(emsp, csms)}");
 
-                Assert.That(csms.OCPIServers.   SelectMany(server => server.ConnectedNetworkingNodeIds).
-                                 Concat(csms.OCPISshServers.SelectMany(server => server.ConnectedNetworkingNodeIds)).
-                                 Select(networkingNodeId => networkingNodeId.ToString()),
+                Assert.That(csms.OCPIServer?.ConnectedIn,
                             Does.Contain(Login.ToString()),
                             "The CSMS did not let the EMSP in at a server of OCPI.");
 

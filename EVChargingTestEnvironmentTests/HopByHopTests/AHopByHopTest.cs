@@ -421,7 +421,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.Connections.HopByHop
 
             => Served switch {
                    OCPPServingNode                        node   => node.WebSocketLogins,
-                   EMSP.EMSP                              emsp   => emsp.WebSocketLogins,
+                   EMSP.EMSP                              emsp   => emsp.OCPIServer.Logins,
                    EnergyMeters.ModbusTLS.ModbusTLSEnergyMeter  meter  => meter.WebSocketLogins,
                    GridOperator.GridOperator              grid   => grid.WebSocketLogins,
                    global::cloud.charging.open.PKI.PKI    pki    => pki.WebSocketLogins,
@@ -436,7 +436,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.Connections.HopByHop
 
             => Served switch {
                    OCPPServingNode                        node   => node.ClientTrust,
-                   EMSP.EMSP                              emsp   => emsp.ClientTrust,
+                   EMSP.EMSP                              emsp   => emsp.OCPIServer.ClientTrust,
                    EnergyMeters.ModbusTLS.ModbusTLSEnergyMeter  meter  => meter.ClientTrust,
                    GridOperator.GridOperator              grid   => grid.ClientTrust,
                    global::cloud.charging.open.PKI.PKI    pki    => pki.ClientTrust,
@@ -634,9 +634,10 @@ namespace cloud.charging.open.TestEnvironment.Tests.Connections.HopByHop
             => Node.RegistrationJSON()["2.1"]?["state"]?.Value<String>() ?? "";
 
         /// <summary>
-        /// Whether the station server of the given node - with the servers of
-        /// OCPI of a CSMS behind it, or the servers of OCPI of an EMSP - has
-        /// someone of the given login connected, over a WebSocket or over SSH.
+        /// Whether the station server of the given node - with the message
+        /// server of OCPI of a CSMS hosted on its port, or the message server of
+        /// OCPI of an EMSP - has someone of the given login connected, over a
+        /// WebSocket or over SSH.
         /// </summary>
         protected static Boolean IsConnectedAt(WWCPNode  Server,
                                                User_Id   Login)
@@ -644,21 +645,21 @@ namespace cloud.charging.open.TestEnvironment.Tests.Connections.HopByHop
             => (Server switch {
                     CSMS.CSMS        csms  => (csms.StationServer?.ConnectedNetworkingNodeIds ?? []).
                                                   Concat(csms.StationSSHServer?.ConnectedNetworkingNodeIds ?? []).
-                                                  Concat(csms.OCPIServers.   SelectMany(server => server.ConnectedNetworkingNodeIds)).
-                                                  Concat(csms.OCPISshServers.SelectMany(server => server.ConnectedNetworkingNodeIds)),
+                                                  Select(networkingNodeId => networkingNodeId.ToString()).
+                                                  Concat(csms.OCPIServer?.ConnectedIn ?? []),
                     OCPPServingNode  node  => (node.StationServer?.ConnectedNetworkingNodeIds ?? []).
-                                                  Concat(node.StationSSHServer?.ConnectedNetworkingNodeIds ?? []),
-                    EMSP.EMSP        emsp  => emsp.OCPIServers.   SelectMany(server => server.ConnectedNetworkingNodeIds).
-                                                  Concat(emsp.OCPISshServers.SelectMany(server => server.ConnectedNetworkingNodeIds)),
+                                                  Concat(node.StationSSHServer?.ConnectedNetworkingNodeIds ?? []).
+                                                  Select(networkingNodeId => networkingNodeId.ToString()),
+                    EMSP.EMSP        emsp  => emsp.OCPIServer.ConnectedIn,
                     EnergyMeters.ModbusTLS.ModbusTLSEnergyMeter meter
-                                           => meter.MeterReadersIn.Select(cloud.charging.open.protocols.WWCP.NetworkingNode.NetworkingNode_Id.Parse),
+                                           => meter.MeterReadersIn,
                     GridOperator.GridOperator grid
-                                           => grid.VENLoginsIn.Select(cloud.charging.open.protocols.WWCP.NetworkingNode.NetworkingNode_Id.Parse),
+                                           => grid.VENLoginsIn,
                     global::cloud.charging.open.PKI.PKI pki
-                                           => pki.RALoginsIn.Select(cloud.charging.open.protocols.WWCP.NetworkingNode.NetworkingNode_Id.Parse),
+                                           => pki.RALoginsIn,
                     _                      => []
                 }).
-                Any(networkingNodeId => networkingNodeId.ToString() == Login.ToString());
+                Any(name => name == Login.ToString());
 
         #endregion
 

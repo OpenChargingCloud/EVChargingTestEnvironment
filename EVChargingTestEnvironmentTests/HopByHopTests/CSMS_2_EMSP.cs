@@ -390,10 +390,10 @@ namespace cloud.charging.open.TestEnvironment.Tests.Connections.HopByHop
 
             Assert.That(invalid.Success, Is.True, invalid.Message);
 
-            await Until(() => csms!.AuthorizationOf(KnownCard).  Status == AuthorizationStatus.Accepted,  $"'{KnownCard}' being accepted by the CSMS",           csms, emsp);
-            await Until(() => csms!.AuthorizationOf(InvalidCard).Status == AuthorizationStatus.Invalid,   $"'{InvalidCard}' being known as invalid by the CSMS", csms, emsp);
+            await Until(() => csms!.AuthorizationOf(KnownCard).  Result.Status == AuthorizationStatus.Accepted,  $"'{KnownCard}' being accepted by the CSMS",           csms, emsp);
+            await Until(() => csms!.AuthorizationOf(InvalidCard).Result.Status == AuthorizationStatus.Invalid,   $"'{InvalidCard}' being known as invalid by the CSMS", csms, emsp);
 
-            Assert.That(csms!.AuthorizationOf(NobodysCard).Status, Is.EqualTo(AuthorizationStatus.Unknown), "A card nobody issued is not unknown to the CSMS.");
+            Assert.That((await csms!.AuthorizationOf(NobodysCard)).Status, Is.EqualTo(AuthorizationStatus.Unknown), "A card nobody issued is not unknown to the CSMS.");
 
         }
 
@@ -486,10 +486,10 @@ namespace cloud.charging.open.TestEnvironment.Tests.Connections.HopByHop
 
             var login        = User_Id.Parse("csms-" + RandomExtensions.RandomString(8));
             var description  = I18NString.Create($"{csms.OCPP.NodeId} --({What}/{Authentication}/{DataFormat}/OCPI {Version})--> {emsp.PartyIdText}");
-            var door         = $"{(OverTLS ? "wss" : "ws")}://127.0.0.1:{emsp.OCPIServerSettings.TCPPort}/{login}";
+            var door         = $"{(OverTLS ? "wss" : "ws")}://127.0.0.1:{emsp.OCPIServer.Settings.TCPPort}/{login}";
             var error        = "";
 
-            Assert.That(emsp.OCPIServerRunning, Is.True, "The WebSocket server of OCPI is switched on in the file, and not running.");
+            Assert.That(emsp.OCPIServer.Running, Is.True, "The WebSocket server of OCPI is switched on in the file, and not running.");
 
             // The certificate of the test's CA that names the login, over mutual
             // TLS: the EMSP knows the CSMS by nothing else.
@@ -567,7 +567,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.Connections.HopByHop
             var door         = $"ssh://{login}@127.0.0.1:{emsp.SSHPort}";
             var error        = "";
 
-            Assert.That(emsp.OCPIOverSSHServed, Is.True, "OCPI over SSH is switched on in the file, and not served.");
+            Assert.That(emsp.OCPIServer.OverSSHServed, Is.True, "OCPI over SSH is switched on in the file, and not served.");
 
             // The EMSP: the CSMS, written down as a CPO that connects to it over
             // SSH, under the login it signs in with.
@@ -597,7 +597,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.Connections.HopByHop
                 var key = await csms.SshKey.MakeIfNeeded();
 
                 Assert.That(
-                    emsp.TryAddCPOSSHKey(
+                    emsp.OCPIServer.TryAddSSHKey(
                         Login:         login,
                         Line:          SshPublicKey.FromHostKey(key).ToAuthorizedKeyLine(),
                         Label:         "test",
@@ -734,7 +734,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.Connections.HopByHop
 
             await StartBothServed(Version);
 
-            Assert.That(emsp!.OCPIServerTLS, Is.True, "The WebSocket port of OCPI of the EMSP does not speak TLS.");
+            Assert.That(emsp!.OCPIServer.TLS, Is.True, "The WebSocket port of OCPI of the EMSP does not speak TLS.");
 
             var (login, connection, inbound) = await TheCSMSConnectsOverAWebSocket(Version, Authentication, DataFormat, "webSocket TLS");
 
@@ -761,7 +761,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.Connections.HopByHop
 
             await StartBothServed(Version);
 
-            Assert.That(emsp!.OCPIServerTLS, Is.True, "The WebSocket port of OCPI of the EMSP does not speak TLS.");
+            Assert.That(emsp!.OCPIServer.TLS, Is.True, "The WebSocket port of OCPI of the EMSP does not speak TLS.");
 
             var (login, connection, inbound) = await TheCSMSConnectsOverAWebSocket(Version, authMTLS, DataFormat, "webSocket mTLS");
 
