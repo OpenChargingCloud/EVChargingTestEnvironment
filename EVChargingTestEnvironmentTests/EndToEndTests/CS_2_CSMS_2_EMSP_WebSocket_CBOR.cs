@@ -28,7 +28,8 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
     /// <summary>
     /// CS --OCPP: WS/CBOR-> CSMS --OCPI: WS/CBOR-> EMSP: the station speaks
     /// OCPP 2.1 in CBOR ("ocpp2.1cbor") over a WebSocket of the station port of
-    /// the CSMS, and the EMSP OCPI 2.3.0 in CBOR ("ocpi2.3.0cbor") over another.
+    /// the CSMS, and the EMSP OCPI 2.3.0 in CBOR ("ocpi2.3.0cbor") over another
+    /// - both over mutual TLS, signed in with their certificates.
     /// </summary>
     [TestFixture]
     public class CS_2_CSMS_2_EMSP_WebSocket_CBOR : ACS_2_CSMS_2_EMSP_WebSocket

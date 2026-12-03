@@ -28,7 +28,8 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
     /// <summary>
     /// CS --OCPP: WS/JSON-> CSMS --OCPI: WS/JSON-> EMSP: the station speaks
     /// OCPP 2.1 in JSON ("ocpp2.1") over a WebSocket of the station port of the
-    /// CSMS, and the EMSP OCPI 2.3.0 in JSON ("ocpi2.3.0") over another.
+    /// CSMS, and the EMSP OCPI 2.3.0 in JSON ("ocpi2.3.0") over another - both
+    /// over mutual TLS, signed in with their certificates.
     /// </summary>
     [TestFixture]
     public class CS_2_CSMS_2_EMSP_WebSocket_JSON : ACS_2_CSMS_2_EMSP_WebSocket

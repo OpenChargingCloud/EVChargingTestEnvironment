@@ -60,8 +60,9 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
     /// Both lines speak one encoding over one transport, and each variant says
     /// which:
     /// CS_2_CSMS_2_EMSP_WebSocket_JSON and CS_2_CSMS_2_EMSP_WebSocket_CBOR -
-    /// over WebSockets of the station port of the CSMS, signed in with
-    /// passwords (ACS_2_CSMS_2_EMSP_WebSocket);
+    /// over WebSockets of the station port of the CSMS, over mutual TLS, signed
+    /// in with client certificates of a CA of the test's own
+    /// (ACS_2_CSMS_2_EMSP_WebSocket);
     /// CS_2_CSMS_2_EMSP_SSH_JSON and CS_2_CSMS_2_EMSP_SSH_CBOR - over the SSH
     /// server of the CSMS, signed in with the keys the test hands out
     /// (ACS_2_CSMS_2_EMSP_SSH).
@@ -108,8 +109,6 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
         protected const String  BlockedCard    = "04B2B2B2B2B2B2";
         protected const String  NeverCard      = "04C3C3C3C3C3C3";
         protected const String  OfflineCard    = "04D4D4D4D4D4D4";
-
-        protected const String  ThePassword    = "a-password-long-enough-for-ocpp";
 
         /// <summary>
         /// The location of the operator the station stands at.
@@ -192,6 +191,25 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
             => false;
 
         /// <summary>
+        /// How the station port of the CSMS lets a client sign in: with HTTP
+        /// authentication without TLS - security profile 1 - where the variant
+        /// says nothing else.
+        /// </summary>
+        protected virtual  String  StationPortSignIn
+            => "httpAuthWithoutTLS";
+
+        /// <summary>
+        /// Where a node connects to, and what it signs in with: the URL, the
+        /// credentials of its store - if any -, the TLS identity of its
+        /// certificate store it shows as a client certificate - if any -, and
+        /// the host key it pins - if any.
+        /// </summary>
+        protected sealed record WayIn(URL      URL,
+                                      String?  Credentials  = null,
+                                      String?  Certificate  = null,
+                                      String?  SshHostKey   = null);
+
+        /// <summary>
         /// What is put into the directory of the CSMS, of the EMSP or of the
         /// station before it is built: nothing - each makes its keys itself.
         /// </summary>
@@ -205,22 +223,27 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
         protected virtual Task BeforeTheStationIsBuilt(String Directory) => Task.CompletedTask;
 
         /// <summary>
-        /// Where the station connects to, and what it signs in with: its login
-        /// at the CSMS, the URL, the credentials of the station - if any -, and
-        /// the host key it pins - if any.
+        /// Where the station connects to under its login at the CSMS, and what
+        /// it signs in with.
         /// </summary>
         /// <param name="NewStation">The station, built and not started.</param>
         /// <param name="Login">The login the station signs in under.</param>
-        protected abstract (URL URL, String? Credentials, String? SshHostKey) TheStationsWayIn(Station  NewStation,
-                                                                                             User_Id  Login);
+        protected abstract WayIn TheStationsWayIn(Station  NewStation,
+                                                  User_Id  Login);
 
         /// <summary>
-        /// Where the EMSP connects to, and what it signs in with: its login at
-        /// the CSMS, the URL - which the CSMS writes down as well -, the
-        /// credentials of the EMSP - if any -, and the host key it pins - if any.
+        /// Where the EMSP connects to under its login at the CSMS, and what it
+        /// signs in with. The CSMS writes the URL down as well.
         /// </summary>
         /// <param name="Login">The login the EMSP signs in under: its party, "DE-GDF".</param>
-        protected abstract (URL URL, String? Credentials, String? SshHostKey) TheEMSPsWayIn(User_Id Login);
+        protected abstract WayIn TheEMSPsWayIn(User_Id Login);
+
+        /// <summary>
+        /// What is left once the station, the CSMS and the EMSP are stopped and
+        /// their directories are gone: nothing.
+        /// </summary>
+        protected virtual void AfterEverythingStopped()
+        { }
 
         /// <summary>
         /// Listen to what reaches the servers of the CSMS the station and the
@@ -294,6 +317,8 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
             csms               = null;
             emsp               = null;
 
+            AfterEverythingStopped();
+
             directories.Clear();
             resolvers.  Clear();
             atTheCSMS.  Clear();
@@ -328,8 +353,8 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
 
         /// <summary>
         /// A CSMS that is a charge point operator on OCPI 2.3.0, with its
-        /// station port on security profile 1 - and, where the variant wants
-        /// it, an SSH server that takes OCPP and OCPI.
+        /// station port letting in what the variant says - and, where the
+        /// variant wants it, an SSH server that takes OCPP and OCPI.
         /// </summary>
         private Management NewCSMS(String Directory)
         {
@@ -344,7 +369,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
                           new JProperty("enabled",               true),
                           new JProperty("address",               "127.0.0.1"),
                           new JProperty("port",                  TestPorts.Free().ToUInt16()),
-                          new JProperty("clientAuthentication",  new JArray("httpAuthWithoutTLS")),
+                          new JProperty("clientAuthentication",  new JArray(StationPortSignIn)),
                           new JProperty("reachableAs",           new JArray("127.0.0.1")),
                           new JProperty("subprotocols",          new JArray("ocpp2.1", "ocpp2.0.1", "ocpp2.1cbor")),
                           new JProperty("ssh",                   new JObject(
@@ -484,11 +509,11 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
             ListenToTheCSMS();
 
             var login                           = User_Id.Parse($"{TheEMSP.PartyId.CountryCode}-{TheEMSP.PartyId.PartyId}");
-            var (door, credentials, sshHostKey) = TheEMSPsWayIn(login);
+            var wayIn = TheEMSPsWayIn(login);
 
             // The CSMS: the EMSP, written down as one that connects to it.
             Assert.That(CSMS.Connections.TryAddConnection(I18NString.Create("The EMSP, connecting"),
-                                                          door,
+                                                          wayIn.URL,
                                                           "EMSP",
                                                           true,
                                                           null,
@@ -501,14 +526,14 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
 
             // The EMSP: the connection to the CSMS, a CPO, in the encoding of the lines.
             Assert.That(TheEMSP.Connections.TryAddConnection(I18NString.Create($"The CSMS, over {Encoding.ToUpperInvariant()}"),
-                                                             door,
+                                                             wayIn.URL,
                                                              "CPO",
                                                              true,
-                                                             credentials,
-                                                             null,
+                                                             wayIn.Credentials,
+                                                             wayIn.Certificate,
                                                              out emspConnection,
                                                              out error,
-                                                             SshHostKey:    sshHostKey,
+                                                             SshHostKey:    wayIn.SshHostKey,
                                                              Encoding:      Encoding,
                                                              OCPIVersion:   OCPIVersion),
                         Is.True, error);
@@ -619,17 +644,17 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
                 if (connection is null)
                 {
 
-                    var (url, credentials, sshHostKey) = TheStationsWayIn(newStation, StationLogin);
+                    var wayIn = TheStationsWayIn(newStation, StationLogin);
 
                     Assert.That(newStation.Connections.TryAddConnection(I18NString.Create("The CSMS"),
-                                                                        url,
+                                                                        wayIn.URL,
                                                                         "csms",
                                                                         true,
-                                                                        credentials,
-                                                                        null,
+                                                                        wayIn.Credentials,
+                                                                        wayIn.Certificate,
                                                                         out connection,
                                                                         out var addError,
-                                                                        SshHostKey:  sshHostKey,
+                                                                        SshHostKey:  wayIn.SshHostKey,
                                                                         Encoding:    Encoding),
                                 Is.True, addError);
 

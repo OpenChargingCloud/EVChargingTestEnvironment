@@ -146,14 +146,14 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
         /// The SSH server of the CSMS, which knows the station by the public half
         /// of the key it was handed, and whose host key the station pins.
         /// </summary>
-        protected override (URL URL, String? Credentials, String? SshHostKey) TheStationsWayIn(Station  NewStation,
-                                                                                             User_Id  Login)
+        protected override WayIn TheStationsWayIn(Station  NewStation,
+                                                  User_Id  Login)
         {
 
             Assert.That(CSMS.TryAddStationSSHKey(Login, SshPublicKey.FromHostKey(StationKey).ToAuthorizedKeyLine(), "test", null, I18NString.Create("The station"), "tests", out _, out var error, out _),
                         Is.True, error);
 
-            return (URL.Parse($"ssh://{Login}@127.0.0.1:{CSMS.SSHPort!.Value.ToUInt16()}"), null, CSMSHostKeyFingerprint);
+            return new WayIn(URL.Parse($"ssh://{Login}@127.0.0.1:{CSMS.SSHPort!.Value.ToUInt16()}"), SshHostKey: CSMSHostKeyFingerprint);
 
         }
 
@@ -165,13 +165,13 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
         /// The SSH server of the CSMS, which knows the EMSP by the public half of
         /// the key it was handed, and whose host key the EMSP pins.
         /// </summary>
-        protected override (URL URL, String? Credentials, String? SshHostKey) TheEMSPsWayIn(User_Id Login)
+        protected override WayIn TheEMSPsWayIn(User_Id Login)
         {
 
             Assert.That(CSMS.TryAddStationSSHKey(Login, SshPublicKey.FromHostKey(EMSPKey).ToAuthorizedKeyLine(), "test", null, I18NString.Create("The EMSP"), "tests", out _, out var error, out _),
                         Is.True, error);
 
-            return (URL.Parse($"ssh://{Login}@127.0.0.1:{CSMS.SSHPort!.Value.ToUInt16()}"), null, CSMSHostKeyFingerprint);
+            return new WayIn(URL.Parse($"ssh://{Login}@127.0.0.1:{CSMS.SSHPort!.Value.ToUInt16()}"), SshHostKey: CSMSHostKeyFingerprint);
 
         }
 
