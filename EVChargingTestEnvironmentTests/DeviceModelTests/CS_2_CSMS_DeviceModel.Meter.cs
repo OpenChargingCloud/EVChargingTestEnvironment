@@ -34,11 +34,13 @@ using cloud.charging.open.protocols.WWCP.Node.Logging;
 using cloud.charging.open.protocols.WWCP.Node.TestKit;
 using cloud.charging.open.protocols.WWCP.Node.Certificates;
 using cloud.charging.open.protocols.WWCP.Node.Configuration;
+using cloud.charging.open.protocols.OCPPv2_1.CSMS;
 
 using cloud.charging.open.ChargingStation;
 using cloud.charging.open.ChargingStation.Meters;
 using cloud.charging.open.EnergyMeters.ModbusTLS;
 
+using OCPP     = cloud.charging.open.protocols.OCPPv2_1;
 using Station  = cloud.charging.open.ChargingStation.ChargingStation;
 
 #endregion
@@ -79,9 +81,17 @@ namespace cloud.charging.open.TestEnvironment.Tests.DeviceModel
         /// is commanded - and a write as the one that may only read is refused
         /// by the meter itself.
         /// </summary>
-        /// <param name="Source">How the station was told about its meter and its client certificates: by C#, or by its configuration file.</param>
+        /// <remarks>
+        /// Where the meter is read, and as whom, is ModbusTLSClientController
+        /// of the Device Model: the CSMS finds it there, and switches the
+        /// certificate the meter is written with by SetVariables. The client
+        /// certificates themselves are the station's; the CSMS only chooses
+        /// among them.
+        /// </remarks>
+        /// <param name="Source">How the station was told about its meter: by C#, by its configuration file, or by the CSMS.</param>
         [TestCase(ByCode)]
         [TestCase(FromFile)]
+        [TestCase(ByTheCSMS)]
         public async Task Meter_ModbusTLS(String Source)
         {
 
@@ -96,7 +106,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.DeviceModel
 
             #endregion
 
-            #region The station: its client certificates, the meter's root, and its meter - told by C#, or by its file
+            #region The station: its client certificates, the meter's root, and its meter - told by C#, or by its file; or not yet
 
             var directory  = NewStationDirectory("cs-meter");
             String readOnly, gridService, superAdmin;
@@ -129,8 +139,11 @@ namespace cloud.charging.open.TestEnvironment.Tests.DeviceModel
                 superAdmin   = ImportIdentity(station.Certificates, meterPKI, SunSpecRoles.SuperAdministrator);
                 ImportMetersRoot(station.Certificates, meterPKI);
 
-                var (taken, error, _) = await station.UpdateMeterConfiguration(MeterEntry(readOnly, gridService));
-                Assert.That(taken, Is.True, $"The station did not take its meter: {error}");
+                if (Source == ByCode)
+                {
+                    var (taken, error, _) = await station.UpdateMeterConfiguration(MeterEntry(readOnly, gridService));
+                    Assert.That(taken, Is.True, $"The station did not take its meter: {error}");
+                }
 
             }
 
@@ -142,14 +155,64 @@ namespace cloud.charging.open.TestEnvironment.Tests.DeviceModel
 
             var deviceModel = await ReadTheDeviceModel(station);
 
-            Assert.That(deviceModel, Is.Not.Empty);
+            Assert.That(deviceModel.Keys.Select(key => key.Component), Does.Contain(nameof(OCPP.ModbusTLSClientController)),
+                        "The Device Model has no ModbusTLSClientController.");
 
             #endregion
 
-            #region The station holds the three client certificates, each with its role
+            #region ...and finds the three client certificates there, each with its role
 
-            Assert.That(station.MeterIdentitiesJSON().ToString(), Does.Contain(readOnly).And.Contain(gridService).And.Contain(superAdmin),
-                        "The station does not list its client certificates for meters.");
+            Assert.That(Value(deviceModel, nameof(OCPP.ModbusTLSClientController), null, "Identities").Split(','),
+                        Is.SupersetOf(new[] {
+                            $"{readOnly}={SunSpecRoles.ReadOnly}",
+                            $"{gridService}={SunSpecRoles.GridService}",
+                            $"{superAdmin}={SunSpecRoles.SuperAdministrator}"
+                        }),
+                        "ModbusTLSClientController.Identities");
+
+            #endregion
+
+            #region The CSMS gives the station its meter: refused for a certificate it does not have, taken as a whole
+
+            if (Source == ByTheCSMS)
+            {
+
+                Expect(deviceModel, nameof(OCPP.ModbusTLSClientController), MeterInstance, "URL",    "");
+                Expect(deviceModel, nameof(OCPP.ModbusTLSClientController), MeterInstance, "State",  "notRead");
+
+                var notTaken = await SetTheMeterVariables(OCPP.DataConsistencyModel.ACID,
+                                                          ("URL",            MeterURL),
+                                                          ("ReadIdentity",   readOnly),
+                                                          ("WriteIdentity",  "no-such-certificate"));
+
+                Assert.That(notTaken, Has.None.Contains(": Accepted"), "A meter to be written as a certificate the station does not have was taken.");
+                Assert.That(await MeterVariable("URL"), Is.Empty,      "A request that was refused changed where the meter is read.");
+
+                var taken    = await SetTheMeterVariables(OCPP.DataConsistencyModel.ACID,
+                                                          ("URL",            MeterURL),
+                                                          ("Unit",           "1"),
+                                                          ("ReadIdentity",   readOnly),
+                                                          ("WriteIdentity",  gridService));
+
+                Assert.That(taken, Has.All.Contains(": Accepted"), $"The station was not given its meter.{Story(station, csms!)}");
+
+                deviceModel  = await ReadTheDeviceModel(station);
+
+            }
+
+            #endregion
+
+            #region ...and finds the meter, and as whom it is read and written
+
+            Assert.Multiple(() => {
+                Expect(deviceModel, nameof(OCPP.ModbusTLSClientController), null,          "Meters",         MeterInstance);
+                Expect(deviceModel, nameof(OCPP.ModbusTLSClientController), MeterInstance, "URL",            MeterURL);
+                Expect(deviceModel, nameof(OCPP.ModbusTLSClientController), MeterInstance, "Unit",           "1");
+                Expect(deviceModel, nameof(OCPP.ModbusTLSClientController), MeterInstance, "ReadIdentity",   readOnly);
+                Expect(deviceModel, nameof(OCPP.ModbusTLSClientController), MeterInstance, "WriteIdentity",  gridService);
+                Expect(deviceModel, nameof(OCPP.ModbusTLSClientController), MeterInstance, "ReadRole",       SunSpecRoles.ReadOnly);
+                Expect(deviceModel, nameof(OCPP.ModbusTLSClientController), MeterInstance, "WriteRole",      SunSpecRoles.GridService);
+            });
 
             #endregion
 
@@ -158,6 +221,8 @@ namespace cloud.charging.open.TestEnvironment.Tests.DeviceModel
             await Until(() => station.MeterOf(MeterEVSE)?.Reading is not null, $"the meter of EVSE {MeterEVSE} being read over Modbus/TLS", station, meter);
 
             Assert.That(station.MeterOf(MeterEVSE)!.Reading!.SerialNumber, Is.EqualTo(meter.SerialNumber), "The meter of the EVSE is another meter.");
+
+            Assert.That(await MeterVariable("State"), Is.EqualTo("reading"), $"ModbusTLSClientController[{MeterInstance}].State");
 
             var read = await AskTheMeter(station, Read(40000, 2));
 
@@ -185,10 +250,9 @@ namespace cloud.charging.open.TestEnvironment.Tests.DeviceModel
 
             #endregion
 
-            #region As the certificate that may only read, the meter refuses the very same write
+            #region The CSMS has it written as the certificate that may only read: the meter refuses the very same write
 
-            var (switched, switchError, _) = await station.UpdateMeterConfiguration(MeterEntry(readOnly, readOnly));
-            Assert.That(switched, Is.True, $"The station did not take its write certificate: {switchError}");
+            await TheCSMSWritesTheMeterAs(readOnly, SunSpecRoles.ReadOnly);
 
             var refused = await AskTheMeter(station, Write(MeterModeRegister, modeBefore));
 
@@ -201,10 +265,9 @@ namespace cloud.charging.open.TestEnvironment.Tests.DeviceModel
 
             #endregion
 
-            #region ...and as the super administrator, it is written back
+            #region ...and as the super administrator, which the CSMS chooses next, it is written back
 
-            var (back, backError, _) = await station.UpdateMeterConfiguration(MeterEntry(readOnly, superAdmin));
-            Assert.That(back, Is.True, $"The station did not take its write certificate: {backError}");
+            await TheCSMSWritesTheMeterAs(superAdmin, SunSpecRoles.SuperAdministrator);
 
             var restored = await AskTheMeter(station, Write(MeterModeRegister, modeBefore));
 
@@ -264,6 +327,87 @@ namespace cloud.charging.open.TestEnvironment.Tests.DeviceModel
 
         #endregion
 
+        #region (private) MeterInstance / MeterURL
+
+        /// <summary>
+        /// The instance of ModbusTLSClientController of the EVSE: its id.
+        /// </summary>
+        private static String MeterInstance
+            => MeterEVSE.ToString();
+
+        /// <summary>
+        /// Where the test's meter is read.
+        /// </summary>
+        private String MeterURL
+            => $"mbaps://127.0.0.1:{meter!.ListenPort.ToUInt16()}";
+
+        #endregion
+
+        #region (private) SetTheMeterVariables(Model, Values) / MeterVariable(Variable) / TheCSMSWritesTheMeterAs(Identity, Role)
+
+        /// <summary>
+        /// The CSMS sets variables of ModbusTLSClientController of the EVSE in
+        /// one request; what the station said of each.
+        /// </summary>
+        private async Task<String[]> SetTheMeterVariables(OCPP.DataConsistencyModel                   Model,
+                                                          params (String Variable, String Value)[]  Values)
+        {
+
+            var response = await csms!.Node.SetVariables(
+                                     stationAtTheCSMS!,
+                                     [.. Values.Select(value => new OCPP.SetVariableData(new OCPP.Component(nameof(OCPP.ModbusTLSClientController), MeterInstance),
+                                                                                         new OCPP.Variable(value.Variable),
+                                                                                         value.Value))],
+                                     DataConsistencyModel: Model
+                                 );
+
+            return [.. response.SetVariableResults.Select(result => $"{result.Variable.Name}: {result.AttributeStatus} {result.AttributeStatusInfo?.ReasonCode} {result.AttributeStatusInfo?.AdditionalInfo}".TrimEnd())];
+
+        }
+
+        /// <summary>
+        /// A variable of ModbusTLSClientController of the EVSE, as the CSMS reads it.
+        /// </summary>
+        private async Task<String> MeterVariable(String Variable)
+        {
+
+            var response = await csms!.Node.GetVariables(
+                                     stationAtTheCSMS!,
+                                     [ new OCPP.GetVariableData(new OCPP.Component(nameof(OCPP.ModbusTLSClientController), MeterInstance), new OCPP.Variable(Variable)) ]
+                                 );
+
+            var result   = response.Results.Single();
+
+            Assert.That(result.AttributeStatus, Is.EqualTo(OCPP.GetVariableStatus.Accepted), $"ModbusTLSClientController[{MeterInstance}].{Variable}");
+
+            return result.AttributeValue ?? "";
+
+        }
+
+        /// <summary>
+        /// The CSMS has the meter written as another of the station's client
+        /// certificates, and reads back as whom it is written now.
+        /// </summary>
+        private async Task TheCSMSWritesTheMeterAs(String  Identity,
+                                                   String  Role)
+        {
+
+            var said = await SetTheMeterVariables(OCPP.DataConsistencyModel.IndependentRequests, ("WriteIdentity", Identity));
+
+            Assert.That(said, Has.All.Contains(": Accepted"), "The station did not take the certificate to write its meter with.");
+
+            var identity  = await MeterVariable("WriteIdentity");
+            var role      = await MeterVariable("WriteRole");
+
+            Assert.Multiple(() => {
+                Assert.That(identity,  Is.EqualTo(Identity),  $"ModbusTLSClientController[{MeterInstance}].WriteIdentity");
+                Assert.That(role,      Is.EqualTo(Role),      $"ModbusTLSClientController[{MeterInstance}].WriteRole");
+            });
+
+        }
+
+        #endregion
+
         #region (private) MeterEntry(Read, Write)
 
         /// <summary>
@@ -275,7 +419,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.DeviceModel
 
             => new (
                    new JProperty("evse",        MeterEVSE),
-                   new JProperty("url",         $"mbaps://127.0.0.1:{meter!.ListenPort.ToUInt16()}"),
+                   new JProperty("url",         MeterURL),
                    new JProperty("unit",        1),
                    new JProperty("identities",  new JObject(
                        new JProperty("read",    Read),
