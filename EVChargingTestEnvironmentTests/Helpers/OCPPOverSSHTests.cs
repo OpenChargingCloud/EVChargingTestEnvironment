@@ -809,7 +809,8 @@ namespace cloud.charging.open.TestEnvironment.Tests
         /// <summary>
         /// A station whose key the server was never given - under its own
         /// login, with another station's key known there - is turned away at
-        /// the door, says so, and does not try again.
+        /// the door, says so, and tries again only after five minutes, in
+        /// case its key reaches the server's authorized_keys by then.
         /// </summary>
         [Test]
         public async Task AStationWhoseKeyTheServerDoesNotKnow_IsTurnedAway()
@@ -823,7 +824,7 @@ namespace cloud.charging.open.TestEnvironment.Tests
             await Until(() => StatusOf(station, connection) == ConnectionStatus.Refused, "Being turned away", station);
 
             Assert.Multiple(() => {
-                Assert.That(station.OutboundConnections[connection],  Does.Contain("did not let this station in").And.Contain("not tried again"));
+                Assert.That(station.OutboundConnections[connection],  Does.Contain("did not let this station in").And.Contain("tried again in 5 min").And.Not.Contain("not tried again"));
                 Assert.That(HasAnSSHSessionOf(User_Id.Parse("cs001")),             Is.False, $"A key {TheServer} does not know signed in.");
                 Assert.That(IsConnectedOverSSH(User_Id.Parse("cs001")),            Is.False);
             });
