@@ -256,6 +256,10 @@ namespace cloud.charging.open.TestEnvironment.Tests.CSMSMigration
 
             Assert.That(test.OK, Is.True, $"The test of the new connection failed: {test.Said}{Story(station, old, @new)}");
             Assert.That(test.Steps, Is.GreaterThan(3), "The test says too little of what happened.");
+            Assert.That(test.Stages, Has.None.Null, $"A step was told without its stage: {test.Said}");
+            Assert.That(test.Stages, Does.Contain("Connection").And.Contain("Handshake").And.Contain("Probe").And.Contain("Close"),
+                        $"The test was not told stage by stage: {test.Said}");
+            Assert.That(test.FailedAt, Is.Null, "A test that got through was told to have ended at a stage.");
 
             // A test leaves nothing behind.
             await Task.Delay(TimeSpan.FromSeconds(3));
@@ -393,9 +397,9 @@ namespace cloud.charging.open.TestEnvironment.Tests.CSMSMigration
         /// Have the station test the connection to the given peer, and wait for
         /// what it tells of it.
         /// </summary>
-        private async Task<(Boolean OK, Int32 Steps, String Said)> TestTheConnection(Management  CSMS,
-                                                                                     User_Id     Station,
-                                                                                     String      Peer)
+        private async Task<(Boolean OK, Int32 Steps, String?[] Stages, String? FailedAt, String Said)> TestTheConnection(Management  CSMS,
+                                                                                                                         User_Id     Station,
+                                                                                                                         String      Peer)
         {
 
             var told       = new TaskCompletionSource<protocols.OCPPv2_1.CS.NotifyConnectionTestResultRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -425,7 +429,9 @@ namespace cloud.charging.open.TestEnvironment.Tests.CSMSMigration
 
                 return (test.OK,
                         test.Steps.Count,
-                        String.Join(Environment.NewLine, test.Steps.Select(step => $"  {step.Elapsed:0.000} {step.Level}: {step.Text}")));
+                        [.. test.Steps.Select(step => step.Stage)],
+                        test.FailedAt,
+                        String.Join(Environment.NewLine, test.Steps.Select(step => $"  {step.Elapsed:0.000} {step.Stage} {step.Level}: {step.Text}")));
 
             }
             finally
