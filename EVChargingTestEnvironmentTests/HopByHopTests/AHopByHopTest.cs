@@ -378,13 +378,15 @@ namespace cloud.charging.open.TestEnvironment.Tests.Connections.HopByHop
         /// servers of its connections by - the machine has never heard of it.
         /// </summary>
         /// <param name="Node">The node that connects.</param>
-        protected void BelievesTheTestCA(WWCPNode Node)
+        /// <param name="Usage">What the root is kept for: what the node judges the servers of its connections by, where none is given.</param>
+        protected void BelievesTheTestCA(WWCPNode  Node,
+                                         String?   Usage = null)
         {
 
             if (!OverTLS)
                 return;
 
-            TrustsTheTestCA(Node);
+            TrustsTheTestCA(Node, Usage);
 
         }
 
@@ -394,14 +396,16 @@ namespace cloud.charging.open.TestEnvironment.Tests.Connections.HopByHop
         /// connections by - and an HTTPS file server.
         /// </summary>
         /// <param name="Node">The node that connects.</param>
-        protected void TrustsTheTestCA(WWCPNode Node)
+        /// <param name="Usage">What the root is kept for: what the node judges the servers of its connections by, where none is given.</param>
+        protected void TrustsTheTestCA(WWCPNode  Node,
+                                       String?   Usage = null)
         {
 
             Assert.That(Node.Certificates.Import(Encoding.ASCII.GetBytes(TestCA.ExportCertificatePem()),
                                                  CertificateKind.TLSRoot,
                                                  null,
                                                  "The CA of the test",
-                                                 [ Node.ConnectionsCertificateUsage ],
+                                                 [ Usage ?? Node.ConnectionsCertificateUsage ],
                                                  out _,
                                                  out var error),
                         Is.True, error);

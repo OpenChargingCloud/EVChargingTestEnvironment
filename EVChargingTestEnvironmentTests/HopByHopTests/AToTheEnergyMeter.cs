@@ -286,7 +286,9 @@ namespace cloud.charging.open.TestEnvironment.Tests.Connections.HopByHop
             if (Transport == "wss")
                 Assert.That(meter.MeterReaderServerTLS, Is.True, "The WebSocket port of Modbus of the meter does not speak TLS.");
 
-            BelievesTheTestCA(reader);
+            // A meter is believed through a root kept for meters: one kept for a
+            // back end does not vouch for it (white paper "Secure Modbus", 9.5).
+            BelievesTheTestCA(reader, cloud.charging.open.protocols.WWCP.Node.Certificates.CertificateUsages.Meter);
 
             // The meter: the node, written down as what reads it.
             Assert.That(
