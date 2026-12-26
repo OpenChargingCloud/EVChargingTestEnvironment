@@ -47,6 +47,7 @@ using WWCPNode    = cloud.charging.open.protocols.WWCP.Node.WWCPNode;
 //using Station     = cloud.charging.open.LocalController.LocalController;
 using org.GraphDefined.Vanaheimr.Illias;
 using org.GraphDefined.Vanaheimr.Hermod.HTTP;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 
