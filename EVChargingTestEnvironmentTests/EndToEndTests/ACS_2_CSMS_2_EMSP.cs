@@ -95,7 +95,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
     /// as no connection of OCPI does: it is the one line it has to a CPO.
     /// </para>
     /// </remarks>
-    public abstract class ACS_2_CSMS_2_EMSP
+    public abstract partial class ACS_2_CSMS_2_EMSP
     {
 
         #region Data
@@ -389,7 +389,8 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
                           new JProperty("partyId",         "GEF"),
                           new JProperty("name",            "GraphDefined CPO"),
                           new JProperty("versions",        new JArray(OCPIVersion)),
-                          new JProperty("remoteNetworks",  new JArray("127.0.0.0/8 => ALLOW", "::1 => ALLOW"))
+                          new JProperty("remoteNetworks",  new JArray("127.0.0.0/8 => ALLOW", "::1 => ALLOW")),
+                          TheTransports.Properties()
                       ))
 
                   ).ToString());
@@ -427,7 +428,7 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
 
             await BeforeTheEMSPIsBuilt(directory);
 
-            emsp = TestParties.NewEMSP(directory, Versions: [ OCPIVersion ]);
+            emsp = TestParties.NewEMSP(directory, Versions: [ OCPIVersion ], OCPI: TheTransports);
 
             await emsp.Start();
 
@@ -442,6 +443,13 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
 
             emspAPI.OnLocalTokenAuthorization += (from, to, tokenStatus, locationReference, cancellationToken)
                                                      => Task.FromResult<AllowedType?>(theEMSPSays.TryGetValue(tokenStatus.Token.Id.ToString(), out var allowed) ? allowed : null);
+
+            // Some tests are of the line alone: see ACS_2_CSMS_2_EMSP.Telling.cs.
+            if (IsLineAlone)
+            {
+                await PartnersByName();
+                return;
+            }
 
             var atTheEMSPSide  = await emsp.AddRemotePartyAsync(new JObject(
                                             new JProperty("version",      OCPIVersion),
@@ -470,6 +478,14 @@ namespace cloud.charging.open.TestEnvironment.Tests.EndToEnd
                                    First     (party   => party.PartyId == emsp.PartyId.PartyId);
 
             var registered  = await CSMS.RegisterRemotePartyAsync(OCPIVersion, partner.Id.ToString());
+
+            // Over a WebSocket or SSH alone: there is nothing to register.
+            if (TheTransports.Value<String>("transport") == "websocketOrSSH")
+            {
+                Assert.That(registered.Success, Is.False, "The operator registered over HTTPS, which it is not to use.");
+                Assert.That(registered.Message, Does.Contain("over a WebSocket or SSH alone"));
+                return;
+            }
 
             Assert.That(registered.Success, Is.True, $"The operator could not register with the EMSP: {registered.Message}{Story()}");
 

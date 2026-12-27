@@ -106,14 +106,26 @@ namespace cloud.charging.open.TestEnvironment.Tests
         /// An EMSP with an OCPI identity, built and not started.
         /// </summary>
         /// <param name="Versions">The OCPI versions it offers; "2.2.1" alone by default.</param>
+        /// <param name="OCPI">What the "ocpi" section says besides.</param>
         public static EMSP.EMSP NewEMSP(String     Directory,
                                         String     CountryCode   = "DE",
                                         String     PartyId       = "GDF",
                                         String     Name          = "GraphDefined EMSP",
-                                        String[]?  Versions      = null)
+                                        String[]?  Versions      = null,
+                                        JObject?   OCPI          = null)
         {
 
             System.IO.Directory.CreateDirectory(Directory);
+
+            var ocpi       = new JObject(
+                                 new JProperty("countryCode",  CountryCode),
+                                 new JProperty("partyId",      PartyId),
+                                 new JProperty("name",         Name),
+                                 new JProperty("versions",     new JArray(Versions ?? ["2.2.1"]))
+                             );
+
+            if (OCPI is not null)
+                ocpi.Merge(OCPI);
 
             var configFile = Path.Combine(Directory, "configuration.json");
 
@@ -121,12 +133,7 @@ namespace cloud.charging.open.TestEnvironment.Tests
                 configFile,
                 new JObject(
                     new JProperty("nts",   NoTimeServers),
-                    new JProperty("ocpi",  new JObject(
-                        new JProperty("countryCode",  CountryCode),
-                        new JProperty("partyId",      PartyId),
-                        new JProperty("name",         Name),
-                        new JProperty("versions",     new JArray(Versions ?? ["2.2.1"]))
-                    ))
+                    new JProperty("ocpi",  ocpi)
                 ).ToString()
             );
 
