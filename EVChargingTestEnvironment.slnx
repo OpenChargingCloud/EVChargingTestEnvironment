@@ -139,6 +139,7 @@
     <Project Path="libs/MetrologicalCBOR.NET/MetrologicalCBOR/MetrologicalCBOR.csproj" />
     <Project Path="libs/Styx/Styx/Styx.csproj" />
     <Project Path="libs/Styx/StyxTests/StyxTests.csproj" />
+    <Project Path="libs/TOTP.NET/TOTP/TOTP.csproj" />
   </Folder>
   <Folder Name="/Dependencies/Vanaheimr/Norn/">
     <Project Path="libs/Norn/Norn/Norn.csproj" />
